@@ -6,6 +6,7 @@
   const TRACKER_CACHE_KEY = "zenith-tracker-cache";
   const HANDLE_KEY = "zenith-signed-in-handle";
   const PENDING_PERM_KEY = "zenith-pending-perm";
+  const RINGING_KEY = "zenith-ringing-contest";
   const TRACKER_CACHE_MS = 15 * 60_000;
   const WEEK_S = 7 * 24 * 3600;
   const ONLINE_NOW_S = 300;
@@ -262,6 +263,7 @@
   // ---- Contests tab ----
   let contestCache = { updatedAt: 0, contests: [], errors: {} };
   let contestPrefs = ZC.mergePrefs(null);
+  let ringingContest = null;
   const grantedOrigins = new Set();
   let hasNotifPermission = false;
   let cfRegisteredIds = new Set();
@@ -399,14 +401,21 @@
 
       const meta = document.createElement("div");
       meta.className = "contest-meta";
+      const plat = ZC.PLATFORM_MAP[c.platform] || { name: c.platform, short: c.platform, color: "#6b7280" };
+      const platBadge = document.createElement("span");
+      platBadge.className = "contest-plat-badge";
+      const dot = document.createElement("span");
+      dot.className = "contest-plat-dot";
+      dot.style.background = plat.color;
+      platBadge.append(dot, plat.name);
       const isLive = c.startTimeMs <= now && c.endTimeMs > now;
-      const prefix = document.createTextNode(`${formatContestWhen(c, now)}  ·  `);
+      const prefix = document.createTextNode(`  ·  ${formatContestWhen(c, now)}  ·  `);
       const cd = document.createElement("span");
       cd.className = isLive ? "countdown-live" : "countdown-accent";
       cd.dataset.cdStart = String(c.startTimeMs);
       cd.dataset.cdEnd = String(c.endTimeMs);
       cd.textContent = isLive ? `LIVE · ends ${ZC.formatCountdown(c.endTimeMs, now)}` : formatShortCountdown(c.startTimeMs, now);
-      meta.append(prefix, cd);
+      meta.append(platBadge, prefix, cd);
       info.append(title, meta);
       row.append(info);
 
@@ -456,11 +465,23 @@
     return sec;
   }
 
+  function localDayKey(ms) {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function formatDayHeading(ms, now) {
+    const key = localDayKey(ms);
+    if (key === localDayKey(now)) return "Today";
+    if (key === localDayKey(now + 86400_000)) return "Tomorrow";
+    return new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(ms);
+  }
+
   function renderContestsMain() {
     const now = Date.now();
-    const all = (contestCache.contests || []).filter(
-      (c) => c.endTimeMs > now && contestPrefs.platforms[c.platform] && grantedOrigins.has(c.platform)
-    );
+    const all = (contestCache.contests || [])
+      .filter((c) => c.endTimeMs > now && contestPrefs.platforms[c.platform] && grantedOrigins.has(c.platform))
+      .sort((a, b) => a.startTimeMs - b.startTimeMs || a.durationSec - b.durationSec || a.name.localeCompare(b.name));
     const live = all.filter((c) => c.startTimeMs <= now);
     const upcoming = all.filter((c) => c.startTimeMs > now);
 
@@ -469,11 +490,18 @@
       sections.push(createContestSection("🔴", "Live now", live, now));
     }
 
-    const enabledPlats = ZC.PLATFORMS.filter((p) => contestPrefs.platforms[p.id] && grantedOrigins.has(p.id));
-    for (const p of enabledPlats) {
-      const platList = upcoming.filter((c) => c.platform === p.id);
-      const icon = p.id === "codeforces" ? "🏁" : "🌐";
-      sections.push(createContestSection(icon, `${p.name} · upcoming`, platList, now));
+    if (!upcoming.length && !live.length) {
+      sections.push(createContestSection("🏁", "Upcoming contests", [], now));
+    } else {
+      const byDay = new Map();
+      for (const c of upcoming) {
+        const key = localDayKey(c.startTimeMs);
+        if (!byDay.has(key)) byDay.set(key, { label: formatDayHeading(c.startTimeMs, now), items: [] });
+        byDay.get(key).items.push(c);
+      }
+      for (const group of byDay.values()) {
+        sections.push(createContestSection("📅", group.label, group.items, now));
+      }
     }
 
     $("contests-sections").replaceChildren(...sections);
@@ -550,6 +578,16 @@
 
   function renderContestsSide() {
     $("contests-enable-notifs").checked = alertsActive();
+    $("contests-enable-sound").checked = settings.contestAlarmSound !== false;
+    const banner = $("settings-alarm-banner");
+    if (ringingContest) {
+      $("settings-alarm-title").textContent = ringingContest.name || "Contest started";
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+    const testSoundBtn = $("contests-test-sound");
+    testSoundBtn.textContent = ringingContest ? "Stop alarm" : "Test alarm";
     const timingSel = $("contests-notify-timing");
     const currentLead = contestPrefs.notifyTimings[0] ?? 30;
     timingSel.value = String(currentLead);
@@ -755,6 +793,30 @@
     await saveContestPrefs({ ...contestPrefs, timeFormat: e.target.value });
     renderContestsMain();
     saved(`Clock: ${e.target.value}`);
+  });
+
+  $("contests-enable-sound").addEventListener("change", async (e) => {
+    await saveSettingsPatch({ contestAlarmSound: e.target.checked }, e.target.checked ? "Start alarm sound on" : "Start alarm sound off");
+    sendRuntimeMessage({ type: "zenith-contests-sync-alarms" });
+    renderContestsSide();
+  });
+
+  $("contests-test-sound").addEventListener("click", () => {
+    if (ringingContest) {
+      sendRuntimeMessage({ type: "zenith-alarm-stop" });
+    } else {
+      sendRuntimeMessage({ type: "zenith-alarm-test" });
+    }
+  });
+
+  $("settings-alarm-stop").addEventListener("click", () => {
+    sendRuntimeMessage({ type: "zenith-alarm-stop" });
+  });
+
+  $("settings-alarm-open").addEventListener("click", () => {
+    const url = ringingContest?.url || "https://codeforces.com/contests";
+    sendRuntimeMessage({ type: "zenith-alarm-stop" });
+    chrome.tabs.create({ url });
   });
 
   $("contests-test-notif").addEventListener("click", async () => {
@@ -1108,10 +1170,11 @@
 
   // ---- Init ----
   async function boot() {
-    const stored = await storageGet([KEY, ZC.CONTESTS_CACHE_KEY, ZC.CONTESTS_PREFS_KEY, EXTRA_KEY]);
+    const stored = await storageGet([KEY, ZC.CONTESTS_CACHE_KEY, ZC.CONTESTS_PREFS_KEY, EXTRA_KEY, RINGING_KEY]);
     settings = { ...DEFAULTS, ...(stored[KEY] || {}) };
     if (stored[ZC.CONTESTS_CACHE_KEY]) contestCache = stored[ZC.CONTESTS_CACHE_KEY];
     contestPrefs = ZC.mergePrefs(stored[ZC.CONTESTS_PREFS_KEY]);
+    ringingContest = stored[RINGING_KEY] || null;
     await syncPermissions();
 
     const extra = Array.isArray(stored[EXTRA_KEY]) ? stored[EXTRA_KEY] : [];
@@ -1145,6 +1208,10 @@
       const list = Array.isArray(changes[EXTRA_KEY].newValue) ? changes[EXTRA_KEY].newValue : [];
       $("tab-count-friends").textContent = String(list.length);
       if (friendsTabLoaded) loadFriends(false);
+    }
+    if (RINGING_KEY in changes) {
+      ringingContest = changes[RINGING_KEY].newValue || null;
+      if (contestsTabLoaded) renderContestsSide();
     }
   });
 

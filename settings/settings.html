@@ -134,6 +134,14 @@
 
     <!-- TAB 2: CONTESTS -->
     <div id="panel-contests" class="tab-panel" role="tabpanel" hidden>
+      <div id="settings-alarm-banner" class="alarm-banner" hidden>
+        <div class="alarm-info">
+          <div class="alarm-label">Contest alarm ringing</div>
+          <div id="settings-alarm-title" class="alarm-title"></div>
+        </div>
+        <button id="settings-alarm-open" type="button" class="pill-btn">Open contest</button>
+        <button id="settings-alarm-stop" type="button" class="alarm-stop-btn">Stop alarm</button>
+      </div>
       <div class="contests-layout">
         <div class="contests-main">
           <div id="contests-sections"></div>
@@ -156,6 +164,17 @@
               </span>
               <input id="contests-enable-notifs" type="checkbox">
             </label>
+            <label class="side-switch-row side-switch-border">
+              <span>
+                <b>Start alarm sound</b>
+                <small>Loop Dexter.mp3 when a contest starts until stopped.</small>
+              </span>
+              <input id="contests-enable-sound" type="checkbox">
+            </label>
+            <div class="side-select-row">
+              <span>Ringtone</span>
+              <button id="contests-test-sound" type="button" class="pill-btn small-btn">Test alarm</button>
+            </div>
             <div class="side-select-row">
               <span>Notify</span>
               <select id="contests-notify-timing" aria-label="Notification lead time">

@@ -553,6 +553,21 @@ h2 + .contest-row,
   color: var(--muted);
 }
 
+.contest-plat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.contest-plat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
 .countdown-accent {
   color: var(--accent);
   font-weight: 600;
@@ -662,6 +677,59 @@ h2 + .contest-row,
 
 .side-switch-row {
   border-top: 0 !important;
+}
+
+.side-switch-border {
+  border-top: 1px solid var(--line) !important;
+}
+
+.alarm-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--danger) 14%, var(--card));
+  border: 1.5px solid var(--danger);
+}
+
+.alarm-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.alarm-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--danger);
+}
+
+.alarm-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alarm-stop-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  background: #d93025;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: none;
+}
+
+.alarm-stop-btn:hover {
+  filter: brightness(1.08);
 }
 
 .side-select-row {

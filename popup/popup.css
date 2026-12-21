@@ -4,14 +4,13 @@
   --muted: #6b7280;
   --line: #e5e7eb;
   --card: #ffffff;
-  --track: #ebedf2;
-  --tab-active: #ffffff;
   --subcard: #f8f9fb;
   --accent: #d99a12;
   --accent-fg: #1a1406;
   --on: #2f8f4e;
   --off: #c7cbd1;
   --knob: #ffffff;
+  --live: #d93025;
   --req: #6a5ce6;
 }
 
@@ -22,14 +21,13 @@
     --muted: #9aa0a6;
     --line: #2c2f33;
     --card: #1d1f22;
-    --track: #1a1c1f;
-    --tab-active: #2c2f34;
     --subcard: #191b1e;
     --accent: #f0b429;
     --accent-fg: #1a1406;
     --on: #3fb26a;
     --off: #4a4f55;
     --knob: #f5f5f5;
+    --live: #ff6b6b;
     --req: #a99cff;
   }
 }
@@ -98,14 +96,16 @@ body {
   text-overflow: ellipsis;
 }
 
-.pill-btn,
-.btn-primary {
+.pill-btn {
   appearance: none;
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   border-radius: 999px;
-  padding: 6px 12px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--line);
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
@@ -115,74 +115,69 @@ body {
   flex: none;
 }
 
-.pill-btn {
-  background: transparent;
-  color: var(--fg);
-  border: 1px solid var(--line);
-}
-
 .pill-btn:hover {
   border-color: var(--muted);
 }
 
-.header-pill {
+/* Alarm ringing banner */
+.alarm-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--live) 15%, var(--card));
+  border: 1.5px solid var(--live);
+}
+
+.alarm-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.alarm-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--live);
+}
+
+.alarm-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alarm-open {
+  padding: 5px 10px;
   font-size: 11.5px;
-  padding: 6px 10px;
 }
 
-.btn-primary {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border: 1px solid var(--accent);
-}
-
-.btn-primary:hover {
-  filter: brightness(1.06);
-}
-
-/* Segmented tabs */
-.tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 2px;
-  padding: 3px;
-  background: var(--track);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.tab {
+.alarm-stop-btn {
   appearance: none;
   border: 0;
-  background: transparent;
-  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: var(--live);
+  color: #fff;
   font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 6px 0;
-  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
   cursor: pointer;
+  flex: none;
 }
 
-.tab:hover {
-  color: var(--fg);
-}
-
-.tab.active {
-  background: var(--tab-active);
-  color: var(--fg);
-  font-weight: 600;
+.alarm-stop-btn:hover {
+  filter: brightness(1.08);
 }
 
 /* Main scroll area */
 .popup-main {
   overflow-y: auto;
-  max-height: 440px;
-  display: flex;
-  flex-direction: column;
-}
-
-.tab-view {
+  max-height: 460px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -196,10 +191,6 @@ body {
   padding: 0 12px;
 }
 
-.card-pad {
-  padding: 12px;
-}
-
 .subcard {
   background: var(--subcard);
   border: 1px solid var(--line);
@@ -211,42 +202,13 @@ body {
   gap: 8px;
 }
 
-/* Timer card (Popup A) */
-.timer-card {
-  padding: 12px;
+/* Section header */
+.sec-wrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.timer-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.timer-clock {
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.timer-sub {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 2px;
-}
-
-.timer-actions {
-  display: flex;
-  align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
 }
 
-/* Section header */
 .sec-head {
   display: flex;
   align-items: center;
@@ -262,10 +224,8 @@ body {
   color: var(--muted);
 }
 
-.sec-count-on {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--on);
+.sec-title.live {
+  color: var(--live);
 }
 
 .sec-right-muted {
@@ -274,13 +234,7 @@ body {
   color: var(--muted);
 }
 
-.sec-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-/* List rows inside cards */
+/* Contest rows */
 .list-row {
   display: flex;
   align-items: center;
@@ -298,7 +252,7 @@ body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .row-title {
@@ -319,9 +273,38 @@ a.row-title:hover {
 .row-sub {
   font-size: 11px;
   color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.plat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--fg);
+  flex: none;
+}
+
+.plat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.cd-live {
+  color: var(--live);
+  font-weight: 600;
+}
+
+.cd-soon {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .action-link {
@@ -342,25 +325,7 @@ a.row-title:hover {
   text-decoration: underline;
 }
 
-.action-muted {
-  appearance: none;
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-  text-decoration: none;
-  cursor: pointer;
-  flex: none;
-}
-
-.action-muted:hover {
-  color: var(--fg);
-}
-
-/* Switches (34x20 matching popup Figma) */
+/* Switch (34x20) */
 .switch {
   appearance: none;
   -webkit-appearance: none;
@@ -401,37 +366,11 @@ a.row-title:hover {
   outline-offset: 2px;
 }
 
-/* Off Codeforces card (Popup B) */
-.off-card {
-  padding: 14px 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.off-title {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-.off-desc {
-  font-size: 11.5px;
-  color: var(--muted);
-  margin: 0;
-}
-
-/* Summary text (Popup D) */
-.summary-line {
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
 .empty-card {
-  padding: 14px 12px;
+  padding: 16px 12px;
   font-size: 12px;
   color: var(--muted);
+  text-align: center;
 }
 
 /* Footer */

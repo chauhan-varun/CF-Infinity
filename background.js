@@ -17,6 +17,9 @@ const OFFSCREEN_PATH = "offscreen/offscreen.html";
 const CONTEST_REFRESH_ALARM = "zenith-contest-refresh";
 const CONTEST_REMIND_PREFIX = "zenith-contest-remind:";
 const NOTIF_URLS_KEY = "zenith-notif-urls";
+const RINGING_KEY = "zenith-ringing-contest";
+const ALARM_SOUND_PATH = "Dexter.mp3";
+const ALARM_NOTIF_PREFIX = "zenith-contest-alarm:";
 
 // The ports Competitive Companion's receivers listen on: cph (VS Code) 27121, CP Editor 10045, and the rest.
 async function ports() {
@@ -176,10 +179,49 @@ async function handleCphSubmit(payload) {
   await chrome.tabs.update(tab.id, { url: target.submitUrl });
 }
 
-// Chrome MV3 keeps polling alive via an offscreen document; Firefox polls directly in this background script.
+// Chrome MV3 keeps CPH polling and contest alarm audio alive via one shared offscreen document;
+// Firefox polls and plays audio directly in this background script.
 let offscreenSync = Promise.resolve();
 let pollTimer = null;
 let pollInFlight = false;
+let bgAlarmAudio = null;
+let activeAlarmNotifId = null;
+
+async function getRingingContest() {
+  if (typeof chrome === "undefined" || !chrome.storage?.local) return null;
+  const stored = await chrome.storage.local.get([RINGING_KEY]);
+  return stored?.[RINGING_KEY] || null;
+}
+
+function updateRingingBadge(ringing) {
+  if (typeof chrome === "undefined" || !chrome.action?.setBadgeText) return;
+  try {
+    if (ringing) {
+      chrome.action.setBadgeText({ text: "!" });
+      chrome.action.setBadgeBackgroundColor?.({ color: "#d93025" });
+    } else {
+      chrome.action.setBadgeText({ text: "" });
+    }
+  } catch { /* ignore */ }
+}
+
+function setFirefoxAlarmPlaying(playing) {
+  if (typeof Audio !== "function") return;
+  if (playing) {
+    if (!bgAlarmAudio) {
+      bgAlarmAudio = new Audio(chrome.runtime.getURL(ALARM_SOUND_PATH));
+      bgAlarmAudio.loop = true;
+      bgAlarmAudio.volume = 1.0;
+    }
+    if (bgAlarmAudio.paused) {
+      bgAlarmAudio.currentTime = 0;
+      bgAlarmAudio.play().catch(() => {});
+    }
+  } else if (bgAlarmAudio) {
+    bgAlarmAudio.pause();
+    bgAlarmAudio.currentTime = 0;
+  }
+}
 
 async function pollCphOnce() {
   if (pollInFlight) return;
@@ -215,32 +257,94 @@ async function hasOffscreenDoc() {
   return false;
 }
 
-function syncCphPolling() {
+function syncOffscreen() {
   const next = offscreenSync.then(async () => {
-    const enabled = await isCphSubmitEnabled();
+    const cphEnabled = await isCphSubmitEnabled();
+    const ringing = await getRingingContest();
+    const needed = cphEnabled || !!ringing;
+
     if (typeof chrome !== "undefined" && chrome.offscreen) {
       const exists = await hasOffscreenDoc().catch(() => false);
-      if (enabled && !exists) {
+      if (needed && !exists) {
         try {
           await chrome.offscreen.createDocument({
             url: OFFSCREEN_PATH,
-            reasons: ["BLOBS"],
-            justification: "Poll local editor (CPH) for pending Codeforces submissions"
+            reasons: ["BLOBS", "AUDIO_PLAYBACK"],
+            justification: "Poll local editor (CPH) and play contest start alarm ringtone"
           });
         } catch { /* another call may have just created it */ }
-      } else if (!enabled && exists) {
+      }
+      if (needed) {
+        chrome.runtime.sendMessage({ type: "zenith-offscreen-state", cphEnabled, ringing }, () => {
+          if (chrome.runtime.lastError) { /* freshly created doc will pull via zenith-offscreen-ready */ }
+        });
+      } else if (exists) {
+        chrome.runtime.sendMessage({ type: "zenith-offscreen-state", cphEnabled: false, ringing: null }, () => {
+          if (chrome.runtime.lastError) { /* ignore */ }
+        });
         try { await chrome.offscreen.closeDocument(); } catch { /* ignore */ }
       }
-    } else if (enabled && !pollTimer) {
-      pollCphOnce();
-      pollTimer = setInterval(pollCphOnce, CPH_POLL_MS);
-    } else if (!enabled && pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
+    } else {
+      if (cphEnabled && !pollTimer) {
+        pollCphOnce();
+        pollTimer = setInterval(pollCphOnce, CPH_POLL_MS);
+      } else if (!cphEnabled && pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      setFirefoxAlarmPlaying(!!ringing);
     }
   });
   offscreenSync = next.catch(() => {});
   return next;
+}
+
+async function startAlarmRingtone(entry) {
+  if (!entry || typeof chrome === "undefined" || !chrome.storage?.local) return;
+  const ringing = {
+    id: String(entry.id || "contest"),
+    name: String(entry.name || "Contest started"),
+    platform: String(entry.platform || "codeforces"),
+    url: entry.url || "https://codeforces.com/contests",
+    startedAt: Date.now()
+  };
+  await chrome.storage.local.set({ [RINGING_KEY]: ringing });
+  updateRingingBadge(ringing);
+  await syncOffscreen();
+
+  if (chrome.notifications && await hasPermission({ permissions: ["notifications"] })) {
+    const notifId = `${ALARM_NOTIF_PREFIX}${ringing.id}:${ringing.startedAt}`;
+    activeAlarmNotifId = notifId;
+    await storeNotificationUrl(notifId, ringing.url);
+    const ZC = globalThis.ZenithContests;
+    const platformName = ZC?.PLATFORM_MAP?.[ringing.platform]?.name || ringing.platform;
+    const baseOpts = {
+      type: "basic",
+      iconUrl: chrome.runtime.getURL("icons/icon128.png"),
+      title: `${ringing.name} has started!`,
+      message: `${platformName} · Ringing until stopped.`
+    };
+    try {
+      chrome.notifications.create(notifId, {
+        ...baseOpts,
+        requireInteraction: true,
+        buttons: [{ title: "Open contest" }, { title: "Stop alarm" }]
+      });
+    } catch {
+      try { chrome.notifications.create(notifId, baseOpts); } catch { /* ignore */ }
+    }
+  }
+}
+
+async function stopAlarmRingtone() {
+  if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+  await chrome.storage.local.remove(RINGING_KEY);
+  updateRingingBadge(null);
+  if (activeAlarmNotifId && chrome.notifications) {
+    try { chrome.notifications.clear(activeAlarmNotifId); } catch { /* ignore */ }
+    activeAlarmNotifId = null;
+  }
+  await syncOffscreen();
 }
 
 // ---- Upcoming Contests & Reminder Notifications ----
@@ -271,12 +375,15 @@ function hasPermission(query) {
 }
 
 async function getContestSettings() {
-  if (typeof chrome === "undefined" || !chrome.storage?.local) return { toolbarIcon: "full", contestReminders: false };
+  if (typeof chrome === "undefined" || !chrome.storage?.local) {
+    return { toolbarIcon: "full", contestReminders: false, contestAlarmSound: true };
+  }
   const stored = await chrome.storage.local.get([SETTINGS_KEY]);
   const s = stored?.[SETTINGS_KEY] || {};
   return {
     toolbarIcon: s.toolbarIcon === "popup" ? "popup" : "full",
-    contestReminders: s.contestReminders === true
+    contestReminders: s.contestReminders === true,
+    contestAlarmSound: s.contestAlarmSound !== false
   };
 }
 
@@ -293,7 +400,7 @@ function syncContestAlarms() {
   const next = alarmSyncChain.then(async () => {
     if (typeof chrome === "undefined" || !chrome.alarms || !chrome.storage?.local || !globalThis.ZenithContests) return;
     const ZC = globalThis.ZenithContests;
-    const { contestReminders } = await getContestSettings();
+    const { contestReminders, contestAlarmSound } = await getContestSettings();
     const canNotify = contestReminders && await hasPermission({ permissions: ["notifications"] });
     const stored = await chrome.storage.local.get([ZC.CONTESTS_PREFS_KEY, ZC.CONTESTS_CACHE_KEY]);
     const prefs = ZC.mergePrefs(stored?.[ZC.CONTESTS_PREFS_KEY]);
@@ -335,7 +442,8 @@ function syncContestAlarms() {
 
     const desired = new Map();
     const alarmMeta = {};
-    const shouldSchedule = canNotify && prefs.notifyTimings.length > 0;
+    const shouldScheduleNotifs = canNotify && prefs.notifyTimings.length > 0;
+    const shouldSchedule = shouldScheduleNotifs || contestAlarmSound;
 
     if (shouldSchedule) {
       const scheduled = new Map();
@@ -356,8 +464,14 @@ function syncContestAlarms() {
 
       for (const c of ordered) {
         if (count >= MAX_CONTEST_ALARMS) break;
+        const leadSet = new Set();
+        if (shouldScheduleNotifs) {
+          for (const leadMin of prefs.notifyTimings) leadSet.add(leadMin);
+        }
+        if (contestAlarmSound) leadSet.add(0);
+
         let scheduledAny = false;
-        for (const leadMin of prefs.notifyTimings) {
+        for (const leadMin of leadSet) {
           if (count >= MAX_CONTEST_ALARMS) break;
           const when = c.startTimeMs - leadMin * 60_000;
           const name = `${CONTEST_REMIND_PREFIX}${c.id}:${leadMin}`;
@@ -385,7 +499,8 @@ function syncContestAlarms() {
       if (desired.has(name)) continue;
       const parsed = parseReminderAlarmName(name);
       const isMuted = parsed && !!prefs.mutedContests[parsed.contestId];
-      const imminent = canNotify && !isMuted && alarm.scheduledTime >= now - 15_000 && alarm.scheduledTime <= now + 5_000;
+      const keepImminent = parsed && (parsed.minutesBefore === 0 ? contestAlarmSound : canNotify);
+      const imminent = keepImminent && !isMuted && alarm.scheduledTime >= now - 15_000 && alarm.scheduledTime <= now + 5_000;
       if (!imminent) toClear.push(name);
     }
     if (toClear.length) {
@@ -429,8 +544,8 @@ async function permittedEnabledPlatforms() {
 async function ensureContestsFresh() {
   if (typeof chrome === "undefined" || !chrome.storage?.local || !globalThis.ZenithContests) return;
   const ZC = globalThis.ZenithContests;
-  const { contestReminders } = await getContestSettings();
-  if (!contestReminders) return;
+  const { contestReminders, contestAlarmSound } = await getContestSettings();
+  if (!contestReminders && !contestAlarmSound) return;
   const stored = await chrome.storage.local.get([ZC.CONTESTS_CACHE_KEY]);
   const cache = stored?.[ZC.CONTESTS_CACHE_KEY];
   if (!cache?.updatedAt || Date.now() - cache.updatedAt > ZC.CACHE_TTL_MS) {
@@ -482,9 +597,8 @@ async function handleContestAlarm(alarm) {
   const parsed = parseReminderAlarmName(alarm.name);
   if (!parsed || !globalThis.ZenithContests) return;
   const ZC = globalThis.ZenithContests;
-  const { contestReminders } = await getContestSettings();
-  if (!contestReminders || !chrome.notifications) return;
-  if (!(await hasPermission({ permissions: ["notifications"] }))) return;
+  const { contestReminders, contestAlarmSound } = await getContestSettings();
+  if (!contestReminders && !contestAlarmSound) return;
 
   const stored = await chrome.storage.local.get([ZC.CONTESTS_PREFS_KEY, ZC.CONTESTS_CACHE_KEY, ALARM_META_KEY]);
   const prefs = ZC.mergePrefs(stored?.[ZC.CONTESTS_PREFS_KEY]);
@@ -499,6 +613,16 @@ async function handleContestAlarm(alarm) {
 
   const now = Date.now();
   if (now - entry.startTimeMs > 15 * 60_000) return; // stale wake-up long after start
+
+  // Play looping Dexter.mp3 ringtone whenever a contest starts (even if notifications are off).
+  if (parsed.minutesBefore === 0 && contestAlarmSound) {
+    await startAlarmRingtone(entry);
+    await syncContestAlarms();
+    return;
+  }
+
+  if (!contestReminders || !chrome.notifications) return;
+  if (!(await hasPermission({ permissions: ["notifications"] }))) return;
 
   const platformName = ZC.PLATFORM_MAP[entry.platform]?.name || entry.platform;
   const minsLeft = Math.max(0, Math.round((entry.startTimeMs - now) / 60_000));
@@ -576,12 +700,12 @@ async function openSettingsPage(tab) {
 if (typeof chrome !== "undefined") {
   // Clicking the Zenith icon opens the popup (or Settings if the contest popup is disabled).
   chrome.action?.onClicked.addListener(() => openSettingsPage());
-  chrome.runtime?.onStartup?.addListener(() => { syncCphPolling(); syncActionPopup(); ensureContestsFresh(); });
-  chrome.runtime?.onInstalled?.addListener(() => { syncCphPolling(); syncActionPopup(); ensureContestsFresh(); });
+  chrome.runtime?.onStartup?.addListener(() => { syncOffscreen(); syncActionPopup(); ensureContestsFresh(); });
+  chrome.runtime?.onInstalled?.addListener(() => { syncOffscreen(); syncActionPopup(); ensureContestsFresh(); });
   chrome.permissions?.onAdded?.addListener((added) => { handlePermissionsAdded(added); });
   chrome.storage?.onChanged?.addListener((changes, area) => {
     if (area === "local" && changes[SETTINGS_KEY]) {
-      syncCphPolling();
+      syncOffscreen();
       syncActionPopup();
       syncContestAlarms();
     }
@@ -590,20 +714,55 @@ if (typeof chrome !== "undefined") {
     }
   });
   chrome.alarms?.onAlarm?.addListener((alarm) => { handleContestAlarm(alarm); });
+  chrome.notifications?.onButtonClicked?.addListener(async (notifId, buttonIndex) => {
+    if (!notifId.startsWith(ALARM_NOTIF_PREFIX)) return;
+    if (buttonIndex === 0) {
+      try {
+        const stored = await chrome.storage.local.get([NOTIF_URLS_KEY]);
+        const entry = stored?.[NOTIF_URLS_KEY]?.[notifId];
+        if (entry?.url) chrome.tabs.create({ url: entry.url });
+      } catch { /* ignore */ }
+    }
+    await stopAlarmRingtone();
+  });
+  chrome.notifications?.onClosed?.addListener((notifId) => {
+    if (notifId.startsWith(ALARM_NOTIF_PREFIX)) stopAlarmRingtone();
+  });
   chrome.notifications?.onClicked?.addListener(async (notifId) => {
     try {
       const stored = await chrome.storage.local.get([NOTIF_URLS_KEY]);
       const entry = stored?.[NOTIF_URLS_KEY]?.[notifId];
       if (entry?.url) chrome.tabs.create({ url: entry.url });
-      chrome.notifications.clear(notifId);
+      if (notifId.startsWith(ALARM_NOTIF_PREFIX)) await stopAlarmRingtone();
+      else chrome.notifications.clear(notifId);
     } catch { /* ignore */ }
   });
   if (chrome.storage?.local) {
-    syncCphPolling();
+    syncOffscreen();
     syncActionPopup();
+    getRingingContest().then(updateRingingBadge).catch(() => {});
   }
 
   chrome.runtime?.onMessage?.addListener((message, sender, reply) => {
+    if (message?.type === "zenith-offscreen-ready") {
+      Promise.all([isCphSubmitEnabled(), getRingingContest()]).then(([cphEnabled, ringing]) => {
+        reply({ cphEnabled, ringing });
+      }, () => reply({ cphEnabled: false, ringing: null }));
+      return true;
+    }
+    if (message?.type === "zenith-alarm-stop") {
+      stopAlarmRingtone().then(() => reply({ ok: true }), () => reply({ ok: false }));
+      return true;
+    }
+    if (message?.type === "zenith-alarm-test") {
+      startAlarmRingtone({
+        id: "test",
+        name: "Alarm test (Dexter.mp3)",
+        platform: "codeforces",
+        url: "https://codeforces.com/contests"
+      }).then(() => reply({ ok: true }), () => reply({ ok: false }));
+      return true;
+    }
     // Dark mode needs the text of Codeforces' stylesheets, which are served from another address.
     if (message?.type === "zenith-fetch-css") {
       let url = null;

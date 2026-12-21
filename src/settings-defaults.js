@@ -3,6 +3,7 @@
   const DEFAULTS = {
     toolbarIcon: "full", // "full" opens the full Settings page, "popup" opens the quick popup
     contestReminders: false, // send browser notifications for scheduled contest reminders (off until enabled)
+    contestAlarmSound: true, // loop Dexter.mp3 when a contest starts until stopped
     liveGraph: true, // live rating graph on the contest page
     standingsPerf: true, // Π column
     standingsDelta: true, // Δ column

@@ -6,7 +6,7 @@ cf-infinity-v0-firefox.zip  Firefox: the manifest as it is in the repo
 import io, json, re, subprocess, sys, zipfile
 from pathlib import Path
 
-FILES = "manifest.json background.js styles.css THIRD_PARTY_NOTICES.md icons offscreen popup settings src".split()
+FILES = "manifest.json background.js styles.css Dexter.mp3 THIRD_PARTY_NOTICES.md icons offscreen popup settings src".split()
 out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 out.mkdir(parents=True, exist_ok=True)
 data = subprocess.run(["git", "archive", "--format=zip", "HEAD", *FILES], capture_output=True, check=True).stdout

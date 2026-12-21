@@ -13,25 +13,24 @@
     </div>
     <div class="title-wrap">
       <div class="brand-name">CF Infinity</div>
-      <div id="page-subtitle" class="subtitle">codeforces.com</div>
+      <div id="page-subtitle" class="subtitle">Upcoming contests</div>
     </div>
     <button id="btn-full-page" type="button" class="pill-btn header-pill">Full page ↗</button>
   </header>
 
-  <nav class="tabs" role="tablist" aria-label="Popup views">
-    <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="page">This page</button>
-    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="contests">Contests</button>
-    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="friends">Friends</button>
-  </nav>
+  <div id="alarm-banner" class="alarm-banner" hidden>
+    <div class="alarm-info">
+      <div class="alarm-label">Alarm ringing</div>
+      <div id="alarm-title" class="alarm-title"></div>
+    </div>
+    <button id="alarm-open" type="button" class="pill-btn alarm-open">Open</button>
+    <button id="alarm-stop" type="button" class="alarm-stop-btn">Stop</button>
+  </div>
 
-  <main class="popup-main">
-    <div id="view-page" class="tab-view" role="tabpanel"></div>
-    <div id="view-contests" class="tab-view" role="tabpanel" hidden></div>
-    <div id="view-friends" class="tab-view" role="tabpanel" hidden></div>
-  </main>
+  <main id="contests-view" class="popup-main" aria-live="polite"></main>
 
   <footer class="popup-footer">
-    <a id="footer-primary" href="#" class="footer-link-accent">All features ↗</a>
+    <a id="footer-primary" href="#" class="footer-link-accent">All contests ↗</a>
     <a href="https://github.com/Sukumarsawant/CF-Infinity/issues/new?template=feature.yml&title=Feature+request%3A+" target="_blank" rel="noopener" class="footer-link-req">Request a feature</a>
   </footer>
 
