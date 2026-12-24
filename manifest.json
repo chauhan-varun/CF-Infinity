@@ -212,12 +212,35 @@
         "https://codeforces.com/problemset/submit*",
         "https://www.codeforces.com/problemset/submit*",
         "https://codeforces.com/problemsets/acmsguru/submit*",
-        "https://www.codeforces.com/problemsets/acmsguru/submit*"
+        "https://www.codeforces.com/problemsets/acmsguru/submit*",
+        "https://cses.fi/problemset/submit/*",
+        "https://cses.fi/*/submit/*",
+        "https://www.codechef.com/problems/*",
+        "https://www.codechef.com/*/problems/*",
+        "https://www.codechef.com/submit/*",
+        "https://www.codechef.com/*/submit/*",
+        "https://www.geeksforgeeks.org/problems/*",
+        "https://practice.geeksforgeeks.org/problems/*"
       ],
       "js": [
         "src/cph-submit.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.codechef.com/problems/*",
+        "https://www.codechef.com/*/problems/*",
+        "https://www.codechef.com/submit/*",
+        "https://www.codechef.com/*/submit/*",
+        "https://www.geeksforgeeks.org/problems/*",
+        "https://practice.geeksforgeeks.org/problems/*"
+      ],
+      "js": [
+        "src/cph-editor-bridge.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
     },
     {
       "matches": [

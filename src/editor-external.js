@@ -214,7 +214,11 @@
 
   // ---- GeeksforGeeks ----
   function parseGfgExampleBlock(rawText) {
-    const text = String(rawText || "").replace(/\r/g, "");
+    // Normalize missing newlines around labels (common when GFG puts an <img> between Input: and Output:).
+    const text = String(rawText || "")
+      .replace(/\r/g, "")
+      .replace(/([^\n])\s*(Output\s*:)/gi, "$1\n$2")
+      .replace(/([^\n])\s*((?:Explanation|Your Task|Constraints|Note)\s*:)/gi, "$1\n$2");
     const inMatch = /(?:^|\n)\s*Input\s*:\s*([\s\S]*?)(?=\n\s*Output\s*:|$)/i.exec(text);
     const outMatch = /(?:^|\n)\s*Output\s*:\s*([\s\S]*?)(?=\n\s*(?:Explanation|Your Task|Constraints|Note)\s*:|$)/i.exec(text);
     if (!inMatch && !outMatch) return null;
@@ -223,6 +227,16 @@
       output: ensureTrailingNewline((outMatch ? outMatch[1] : "").trim())
     };
   }
+
+  const getGfgPreText = (node) => {
+    if (!node) return "";
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll("br, img, p, div").forEach((el) => {
+      if (el.tagName === "IMG" || el.tagName === "BR") el.replaceWith("\n");
+      else el.prepend("\n");
+    });
+    return copy.textContent || "";
+  };
 
   function parseGfg(doc, url) {
     const titleEl =
@@ -242,9 +256,19 @@
     const memMatch = /memory\s*limit\s*:\s*([^\n|]+)/i.exec(fullText);
 
     const tests = [];
+    let pending = null;
     for (const pre of statement.querySelectorAll("pre")) {
-      const parsed = parseGfgExampleBlock(pre.textContent);
-      if (parsed && (parsed.input || parsed.output)) tests.push(parsed);
+      const parsed = parseGfgExampleBlock(getGfgPreText(pre));
+      if (!parsed) continue;
+      if (parsed.input && parsed.output) {
+        tests.push(parsed);
+        pending = null;
+      } else if (parsed.input && !parsed.output) {
+        pending = parsed;
+      } else if (!parsed.input && parsed.output && pending) {
+        tests.push({ input: pending.input, output: parsed.output });
+        pending = null;
+      }
     }
 
     // Fallback: separate Input / Output <pre> pairs if a page doesn't put both in one <pre>
@@ -374,11 +398,39 @@
     }
   });
 
-  const collectTasks = () => {
+  const bridgeGetCode = (timeoutMs = 700) => new Promise((resolve) => {
+    const requestId = `zenith-import-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    let done = false;
+    const finish = (res) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", onMessage);
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const onMessage = (event) => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (msg?.source === "zenith-cph-bridge" && msg.requestId === requestId) {
+        finish(msg);
+      }
+    };
+    const timer = setTimeout(() => finish({ ok: false, code: "" }), timeoutMs);
+    window.addEventListener("message", onMessage);
+    window.postMessage({ source: "zenith-cph-submit", type: "get-code", requestId }, "*");
+  });
+
+  const collectTasks = async () => {
     const platform = detectPlatform(location.hostname, location.pathname);
     if (!platform) return [];
     const task = parseByPlatform(platform, document, location.href);
     if (!task) return [];
+    if (platform === "gfg") {
+      const res = await bridgeGetCode(800);
+      if (res?.ok && typeof res.code === "string" && res.code.trim()) {
+        task.codeTemplate = res.code;
+      }
+    }
     const id = (crypto.randomUUID && crypto.randomUUID()) || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     task.batch = { id, size: 1 };
     return [task];
@@ -421,8 +473,8 @@
     btn.textContent = "Send to editor";
     btn.title = "Send sample tests to your editor (Competitive Companion format)";
 
-    btn.addEventListener("click", () => {
-      const tasks = collectTasks();
+    btn.addEventListener("click", async () => {
+      const tasks = await collectTasks();
       if (!tasks.length) {
         showStatus(status, "Could not parse problem on this page.", "zenith-warn");
         return;
@@ -458,12 +510,13 @@
   try {
     chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       if (msg?.type !== "zenith-popup-send-cph") return false;
-      const tasks = collectTasks();
-      if (!tasks.length) {
-        reply({ ports: [] });
-        return false;
-      }
-      chrome.runtime.sendMessage({ type: "zenith-send-to-editor", tasks }, (res) => reply(res || { ports: [] }));
+      collectTasks().then((tasks) => {
+        if (!tasks.length) {
+          reply({ ports: [] });
+          return;
+        }
+        chrome.runtime.sendMessage({ type: "zenith-send-to-editor", tasks }, (res) => reply(res || { ports: [] }));
+      }, () => reply({ ports: [] }));
       return true;
     });
     chrome.storage.onChanged.addListener((changes) => {

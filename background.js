@@ -57,13 +57,23 @@ async function send(tasks) {
 
 // ---- CPH Submit (adapted from cph-submit, MIT) ----
 
-function isCodeforcesUrl(rawUrl) {
+function detectSubmitPlatform(rawUrl) {
   try {
     const url = new URL(rawUrl);
-    return (url.protocol === "https:" || url.protocol === "http:") && /(^|\.)codeforces\.com$/i.test(url.hostname);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const host = url.hostname.toLowerCase();
+    if (/(^|\.)codeforces\.com$/i.test(host)) return "codeforces";
+    if (/(^|\.)codechef\.com$/i.test(host)) return "codechef";
+    if (/(^|\.)cses\.fi$/i.test(host)) return "cses";
+    if (/(^|\.)geeksforgeeks\.org$/i.test(host)) return "gfg";
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function isCodeforcesUrl(rawUrl) {
+  return detectSubmitPlatform(rawUrl) === "codeforces";
 }
 
 const SUBMIT_RULES = [
@@ -77,23 +87,72 @@ const SUBMIT_RULES = [
 ];
 
 function resolveSubmitTarget(problemUrl) {
-  const fallback = { submitUrl: "https://codeforces.com/problemset/submit", submitByIndex: false, problemIndex: null, unresolved: true };
+  const fallback = { platform: "codeforces", submitUrl: "https://codeforces.com/problemset/submit", submitByIndex: false, problemIndex: null, unresolved: true };
   try {
     const url = new URL(problemUrl);
-    if (!/(^|\.)codeforces\.com$/i.test(url.hostname)) return fallback;
-    const origin = url.hostname.toLowerCase() === "www.codeforces.com" ? "https://www.codeforces.com" : "https://codeforces.com";
-    for (const rule of SUBMIT_RULES) {
-      const match = url.pathname.match(rule.re);
-      if (match) {
+    const platform = detectSubmitPlatform(problemUrl);
+    if (!platform) return fallback;
+
+    if (platform === "codeforces") {
+      const origin = url.hostname.toLowerCase() === "www.codeforces.com" ? "https://www.codeforces.com" : "https://codeforces.com";
+      for (const rule of SUBMIT_RULES) {
+        const match = url.pathname.match(rule.re);
+        if (match) {
+          return {
+            platform,
+            submitUrl: rule.to(match, origin),
+            submitByIndex: rule.submitByIndex,
+            problemIndex: rule.indexGroup ? match[rule.indexGroup] || null : null,
+            unresolved: false
+          };
+        }
+      }
+      return { platform, submitUrl: `${origin}/problemset/submit`, submitByIndex: false, problemIndex: null, unresolved: true };
+    }
+
+    if (platform === "cses") {
+      const origin = "https://cses.fi";
+      const m = url.pathname.match(/^\/([^/]+)\/(?:task|submit)\/(\d+)\/?$/i);
+      if (m) {
         return {
-          submitUrl: rule.to(match, origin),
-          submitByIndex: rule.submitByIndex,
-          problemIndex: rule.indexGroup ? match[rule.indexGroup] || null : null,
+          platform,
+          submitUrl: `${origin}/${m[1]}/submit/${m[2]}/`,
+          submitByIndex: false,
+          problemIndex: m[2],
           unresolved: false
         };
       }
+      return { platform, submitUrl: url.href, submitByIndex: false, problemIndex: null, unresolved: true };
     }
-    return { submitUrl: `${origin}/problemset/submit`, submitByIndex: false, problemIndex: null, unresolved: true };
+
+    if (platform === "codechef") {
+      const origin = "https://www.codechef.com";
+      const m = url.pathname.match(/^(?:\/([^/]+))?\/(?:problems|submit)\/([^/?#]+)\/?$/i);
+      if (m) {
+        const contest = m[1] ? `/${m[1]}` : "";
+        return {
+          platform,
+          submitUrl: `${origin}${contest}/problems/${m[2]}`,
+          submitByIndex: false,
+          problemIndex: m[2],
+          unresolved: false
+        };
+      }
+      return { platform, submitUrl: url.href, submitByIndex: false, problemIndex: null, unresolved: true };
+    }
+
+    if (platform === "gfg") {
+      const isProblem = /^\/problems\/[^/]+/i.test(url.pathname);
+      return {
+        platform,
+        submitUrl: url.href,
+        submitByIndex: false,
+        problemIndex: null,
+        unresolved: !isProblem
+      };
+    }
+
+    return fallback;
   } catch {
     return fallback;
   }
@@ -149,8 +208,11 @@ function takePendingSubmit(tabId) {
 async function handleCphSubmit(payload) {
   if (!payload || payload.empty) return;
   if (typeof payload.sourceCode !== "string" || !payload.sourceCode.length) return;
-  if (payload.languageId == null || Number(payload.languageId) === -1) return;
-  if (!payload.url || !isCodeforcesUrl(payload.url)) return;
+  const platform = payload.url ? detectSubmitPlatform(payload.url) : null;
+  if (!platform) return;
+  const hasLangId = payload.languageId != null && Number(payload.languageId) !== -1;
+  const hasLangName = typeof payload.language === "string" && payload.language.trim().length > 0;
+  if (platform === "codeforces" ? !hasLangId : (!hasLangId && !hasLangName)) return;
   if (!(await isCphSubmitEnabled())) return;
 
   const target = resolveSubmitTarget(payload.url);
@@ -166,10 +228,13 @@ async function handleCphSubmit(payload) {
   const entry = {
     tabId: tab.id,
     createdAt: Date.now(),
+    platform: target.platform || platform,
     problemName: payload.problemName || "",
     url: payload.url,
+    submitUrl: payload.submitUrl || target.submitUrl,
     sourceCode: payload.sourceCode,
-    languageId: String(payload.languageId),
+    languageId: payload.languageId != null ? String(payload.languageId) : "",
+    language: hasLangName ? payload.language.trim().toLowerCase() : "",
     submitByIndex: target.submitByIndex,
     problemIndex: target.problemIndex,
     unresolved: !!target.unresolved
@@ -816,4 +881,4 @@ if (typeof chrome !== "undefined") {
   });
 }
 
-if (typeof module !== "undefined") module.exports = { send, ports, DEFAULT_PORTS, resolveSubmitTarget, isCodeforcesUrl, parseReminderAlarmName };
+if (typeof module !== "undefined") module.exports = { send, ports, DEFAULT_PORTS, resolveSubmitTarget, detectSubmitPlatform, isCodeforcesUrl, parseReminderAlarmName };
