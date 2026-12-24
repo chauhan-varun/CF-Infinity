@@ -218,6 +218,23 @@
         "src/cph-submit.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://cses.fi/problemset/task/*",
+        "https://cses.fi/*/task/*",
+        "https://www.codechef.com/problems/*",
+        "https://www.codechef.com/*/problems/*",
+        "https://www.codechef.com/submit/*",
+        "https://www.codechef.com/*/submit/*",
+        "https://www.geeksforgeeks.org/problems/*",
+        "https://practice.geeksforgeeks.org/problems/*"
+      ],
+      "js": [
+        "src/settings-defaults.js",
+        "src/editor-external.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "background": {
